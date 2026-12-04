@@ -287,9 +287,8 @@ const toolbar = ref<IBladeToolbar[]>([
     async clickHandler() {
       if (await showConfirmation(t("WEBHOOKS.DETAILS.DELETE_CONFIRM", { name: stored.value.name }))) {
         await api.delete([param.value!]);
-        form.setBaseline();
         await callParent("reload");
-        await closeSelf();
+        await closeSelf({ force: true });
       }
     },
   },
