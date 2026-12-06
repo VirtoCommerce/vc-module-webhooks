@@ -1,6 +1,7 @@
 using System.Linq;
 using Newtonsoft.Json.Linq;
 using VirtoCommerce.WebhooksModule.Core.Models;
+using VirtoCommerce.WebHooksModule.Core;
 using VirtoCommerce.WebHooksModule.Core.Models;
 
 namespace VirtoCommerce.WebHooksModule.Data.Utils
@@ -30,10 +31,15 @@ namespace VirtoCommerce.WebHooksModule.Data.Utils
                 RequestHeaders = GetJsonString(webHook.RequestParams.Headers),
                 RequestBody = webHook.RequestParams.Body,
                 ResponseHeaders = GetJsonString(response.ResponseParams?.Headers),
-                ResponseBody = response.ResponseParams?.Body,
+                ResponseBody = Truncate(response.ResponseParams?.Body, ModuleConstants.MaxResponseContentLength),
             };
 
             return result;
+        }
+
+        private static string Truncate(string value, int maxLength)
+        {
+            return value?.Length > maxLength ? value[..maxLength] : value;
         }
 
         static string GetJsonString(object obj)

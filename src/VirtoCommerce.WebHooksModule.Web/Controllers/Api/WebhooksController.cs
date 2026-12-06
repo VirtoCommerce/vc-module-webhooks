@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -119,9 +121,29 @@ namespace VirtoCommerce.WebHooksModule.Web.Controllers.Api
         [Authorize(ModuleConstants.Security.Permissions.Update)]
         public async Task<ActionResult<Webhook[]>> SaveWebhooks([FromBody] Webhook[] webhooks)
         {
+            if (!HasOnlyRegisteredEvents(webhooks))
+            {
+                return BadRequest("A webhook can subscribe to registered events only.");
+            }
+
             await _webHookService.SaveChangesAsync(webhooks);
 
             return Ok(webhooks);
+        }
+
+        /// <summary>
+        /// Checks that every event of the webhooks is one of the registered domain events.
+        /// </summary>
+        protected virtual bool HasOnlyRegisteredEvents(IEnumerable<Webhook> webhooks)
+        {
+            var registeredEventIds = _registeredEventStore.GetAllEvents()
+                .Select(x => x.Id)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            return (webhooks ?? [])
+                .Where(x => x?.Events != null)
+                .SelectMany(x => x.Events)
+                .All(x => !string.IsNullOrEmpty(x?.EventId) && registeredEventIds.Contains(x.EventId));
         }
 
         /// <summary>

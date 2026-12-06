@@ -162,6 +162,75 @@ namespace VirtoCommerce.WebhooksModule.Tests
             Assert.Null(result[nameof(FakeEntity.Values)]);
         }
 
+        [Theory]
+        [InlineData("a[")]
+        [InlineData("(")]
+        [InlineData("ObjectType")]
+        [InlineData("Id")]
+        public async Task HandleEvent_PayloadOfOneWebhookCannotBeBuilt_SkipsItAndNotifiesTheOthers(string invalidPropertyName)
+        {
+            // Arrange
+            var fakeHandlerRegistrar = new FakeHandlerRegistrar();
+            var mockedWebHookSearchService = new Mock<IWebHookSearchService>();
+            mockedWebHookSearchService.Setup(x => x.SearchAsync(It.IsAny<WebhookSearchCriteria>())).ReturnsAsync(
+                new WebhookSearchResult
+                {
+                    Results = new List<Webhook>
+                    {
+                        new Webhook { Id = "invalid", Payloads = new[] { new WebHookPayload { EventPropertyName = invalidPropertyName } } },
+                        new Webhook { Id = "valid", Payloads = new[] { new WebHookPayload { EventPropertyName = "Number" } } },
+                    },
+                    TotalCount = 2,
+                });
+
+            var webHookRequest = default(WebhookRequest);
+            var mockedBackgroundJob = new Mock<IBackgroundJob>();
+            mockedBackgroundJob.Setup(x => x.Enqueue<NotifyWebhookJob>(It.IsAny<object>(), It.IsAny<EnqueueOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<object, EnqueueOptions, CancellationToken>((payload, options, token) => webHookRequest = (WebhookRequest)payload)
+                .ReturnsAsync("job-id");
+            BackgroundJob.Initialize(new ServiceCollection().AddScoped(_ => mockedBackgroundJob.Object).BuildServiceProvider());
+
+            var webhookManager = new WebHookManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
+            webhookManager.SubscribeToAllEvents();
+            var eventHandler = (ICancellableEventHandler<DomainEvent>)fakeHandlerRegistrar.Handlers.First();
+
+            // Act
+            await eventHandler.Handle(new FakeEvent(new[] { new GenericChangedEntry<FakeEntity>(new FakeEntity { Id = "entity1", Number = 15M }, EntryState.Added) }), CancellationToken.None);
+
+            // Assert
+            Assert.NotNull(webHookRequest);
+            Assert.Equal(["valid"], webHookRequest.WebHooks.Select(x => x.Id));
+            Assert.Equal(["valid"], webHookRequest.WebhooksPayload.Keys);
+            Assert.Equal("15", JArray.Parse(webHookRequest.WebhooksPayload["valid"]).First[nameof(FakeEntity.Number)].ToString());
+        }
+
+        [Fact]
+        public async Task HandleEvent_NoPayloadCanBeBuilt_EnqueuesNothing()
+        {
+            // Arrange
+            var fakeHandlerRegistrar = new FakeHandlerRegistrar();
+            var mockedWebHookSearchService = new Mock<IWebHookSearchService>();
+            mockedWebHookSearchService.Setup(x => x.SearchAsync(It.IsAny<WebhookSearchCriteria>())).ReturnsAsync(
+                new WebhookSearchResult
+                {
+                    Results = new List<Webhook> { new Webhook { Id = "invalid", Payloads = new[] { new WebHookPayload { EventPropertyName = "a[" } } } },
+                    TotalCount = 1,
+                });
+
+            var mockedBackgroundJob = new Mock<IBackgroundJob>();
+            BackgroundJob.Initialize(new ServiceCollection().AddScoped(_ => mockedBackgroundJob.Object).BuildServiceProvider());
+
+            var webhookManager = new WebHookManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
+            webhookManager.SubscribeToAllEvents();
+            var eventHandler = (ICancellableEventHandler<DomainEvent>)fakeHandlerRegistrar.Handlers.First();
+
+            // Act
+            await eventHandler.Handle(new FakeEvent(new[] { new GenericChangedEntry<FakeEntity>(new FakeEntity { Id = "entity1", Number = 15M }, EntryState.Added) }), CancellationToken.None);
+
+            // Assert
+            mockedBackgroundJob.Verify(x => x.Enqueue<NotifyWebhookJob>(It.IsAny<object>(), It.IsAny<EnqueueOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
         public class FakeEntity : IEntity
         {
             public string Id { get; set; }
