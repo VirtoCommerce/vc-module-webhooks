@@ -5,6 +5,11 @@ namespace VirtoCommerce.WebHooksModule.Core
 {
 	public static class ModuleConstants
     {
+        /// <summary>
+        /// The most bytes of a receiver's response that are read and kept in the webhook feed.
+        /// </summary>
+        public const int MaxResponseContentLength = 64 * 1024;
+
         public static class Security
         {
             public static class Permissions

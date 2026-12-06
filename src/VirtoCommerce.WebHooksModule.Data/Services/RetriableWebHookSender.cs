@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading.Tasks;
 using Polly;
 using VirtoCommerce.Platform.Core.Settings;
@@ -90,11 +91,12 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
 
             try
             {
-                var request = CreateWebHookRequest(webHookWorkItem);
+                using var request = CreateWebHookRequest(webHookWorkItem);
                 var httpClient = _httpClientFactory.CreateClient("webhooks");
 
-                var response = await httpClient.SendAsync(request);
-                var responseContent = await response.Content.ReadAsStringAsync();
+                // Headers only: the body is read by ReadResponseContentAsync, which bounds it
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+                var responseContent = await ReadResponseContentAsync(response);
 
                 result = CreateSendResponse(response, responseContent);
 
@@ -119,6 +121,44 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             {
                 await HandleResponseAsync(webHookWorkItem, result);
             }
+        }
+
+        /// <summary>
+        /// Reads at most <see cref="ModuleConstants.MaxResponseContentLength"/> bytes of the receiver's response body.
+        /// The rest is not read, so a receiver cannot make the platform buffer or store a response of any size.
+        /// </summary>
+        protected virtual async Task<string> ReadResponseContentAsync(HttpResponseMessage response)
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync();
+
+            var buffer = new byte[ModuleConstants.MaxResponseContentLength];
+            var length = 0;
+            int bytesRead;
+            while (length < buffer.Length && (bytesRead = await stream.ReadAsync(buffer.AsMemory(length))) > 0)
+            {
+                length += bytesRead;
+            }
+
+            return GetEncoding(response.Content).GetString(buffer, 0, length);
+        }
+
+        private static Encoding GetEncoding(HttpContent content)
+        {
+            var charSet = content.Headers.ContentType?.CharSet?.Trim('"');
+
+            if (!string.IsNullOrEmpty(charSet))
+            {
+                try
+                {
+                    return Encoding.GetEncoding(charSet);
+                }
+                catch (ArgumentException)
+                {
+                    // Unknown charset: fall back to UTF-8, as HttpContent.ReadAsStringAsync does for a missing one
+                }
+            }
+
+            return Encoding.UTF8;
         }
 
         private WebhookSendResponse CreateSendResponse(HttpResponseMessage response, string responseString)
