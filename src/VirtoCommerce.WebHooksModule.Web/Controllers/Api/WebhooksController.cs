@@ -172,7 +172,7 @@ namespace VirtoCommerce.WebHooksModule.Web.Controllers.Api
             }
 
             var ids = maskedWebhooks.Where(x => !string.IsNullOrEmpty(x.Id)).Select(x => x.Id).Distinct().ToArray();
-            var stored = ids.Length > 0 ? await _webHookService.GetByIdsAsync(ids) : [];
+            var stored = ids.Length > 0 ? await _webHookService.GetByIdsAsync(ids, WebhookResponseGroup.Info.ToString()) : [];
 
             foreach (var webhook in maskedWebhooks)
             {

@@ -11,6 +11,11 @@ namespace VirtoCommerce.WebHooksModule.Core
         public const int MaxResponseContentLength = 64 * 1024;
 
         /// <summary>
+        /// The highest value of the response limit setting; a larger value is lowered to it.
+        /// </summary>
+        public const int MaxAllowedResponseContentLength = 10 * 1024 * 1024;
+
+        /// <summary>
         /// Shown instead of a stored receiver secret. Sent back on save, it keeps the stored value.
         /// </summary>
         public const string SecretMask = "********";

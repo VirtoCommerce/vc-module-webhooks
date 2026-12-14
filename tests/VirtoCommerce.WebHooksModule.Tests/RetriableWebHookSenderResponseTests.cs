@@ -102,6 +102,20 @@ namespace VirtoCommerce.WebhooksModule.Tests
             Assert.Equal(ExpectedResponseLimit, _loggedFeedEntry.ResponseBody.Length);
         }
 
+        [Fact]
+        public async Task SendWebHookAsync_ResponseLimitSettingAboveTheMaximum_IsLoweredToTheMaximum()
+        {
+            const int maximum = 10 * 1024 * 1024;
+            var content = new CountingStream(maximum + 1024 * 1024);
+            using var sender = CreateSender(HttpStatusCode.OK, new StreamContent(content), int.MaxValue);
+
+            var response = await sender.SendWebHookAsync(CreateWorkItem());
+
+            Assert.True(response.IsSuccessfull);
+            Assert.Equal(maximum, content.BytesRead);
+            Assert.Equal(maximum, response.ResponseParams.Body.Length);
+        }
+
         private RetriableWebHookSender CreateSender(HttpStatusCode statusCode, Stream content)
         {
             return CreateSender(statusCode, new StreamContent(content));

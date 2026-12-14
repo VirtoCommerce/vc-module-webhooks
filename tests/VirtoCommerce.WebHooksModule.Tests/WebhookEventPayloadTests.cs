@@ -64,8 +64,7 @@ namespace VirtoCommerce.WebhooksModule.Tests
             var requestBody = string.Empty;
             var mockedWebHookSender = new Mock<IWebHookSender>();
 
-            var webhookManager = new WebHookManager(fakeHandlerRegistrar,
-                mockedWebHookSearchService.Object, mockedWebHookSender.Object);
+            var webhookManager = CreateManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, mockedWebHookSender.Object);
 
             // Act
             webhookManager.SubscribeToAllEvents();
@@ -130,8 +129,7 @@ namespace VirtoCommerce.WebhooksModule.Tests
             var requestBody = string.Empty;
             var mockedWebHookSender = new Mock<IWebHookSender>();
 
-            var webhookManager = new WebHookManager(fakeHandlerRegistrar,
-                mockedWebHookSearchService.Object, mockedWebHookSender.Object);
+            var webhookManager = CreateManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, mockedWebHookSender.Object);
 
             // Act
             webhookManager.SubscribeToAllEvents();
@@ -192,7 +190,7 @@ namespace VirtoCommerce.WebhooksModule.Tests
                 .ReturnsAsync("job-id");
             BackgroundJob.Initialize(new ServiceCollection().AddScoped(_ => mockedBackgroundJob.Object).BuildServiceProvider());
 
-            var webhookManager = new WebHookManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
+            var webhookManager = CreateManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
             webhookManager.SubscribeToAllEvents();
             var eventHandler = (ICancellableEventHandler<DomainEvent>)fakeHandlerRegistrar.Handlers.First();
 
@@ -222,7 +220,7 @@ namespace VirtoCommerce.WebhooksModule.Tests
             var mockedBackgroundJob = new Mock<IBackgroundJob>();
             BackgroundJob.Initialize(new ServiceCollection().AddScoped(_ => mockedBackgroundJob.Object).BuildServiceProvider());
 
-            var webhookManager = new WebHookManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
+            var webhookManager = CreateManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
             webhookManager.SubscribeToAllEvents();
             var eventHandler = (ICancellableEventHandler<DomainEvent>)fakeHandlerRegistrar.Handlers.First();
 
@@ -266,7 +264,7 @@ namespace VirtoCommerce.WebhooksModule.Tests
                 .ReturnsAsync("job-id");
             BackgroundJob.Initialize(new ServiceCollection().AddScoped(_ => mockedBackgroundJob.Object).BuildServiceProvider());
 
-            var webhookManager = new WebHookManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
+            var webhookManager = CreateManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
             webhookManager.SubscribeToAllEvents();
             var eventHandler = (ICancellableEventHandler<DomainEvent>)fakeHandlerRegistrar.Handlers.First(x => x is ICancellableEventHandler<DomainEvent>);
 
@@ -342,7 +340,7 @@ namespace VirtoCommerce.WebhooksModule.Tests
         [Fact]
         public void GetEventObjectProperties_UserSecrets_AreNotOffered()
         {
-            var properties = new RegisteredEventStore().GetEventObjectProperties(typeof(FakeUserEvent).FullName).Properties;
+            var properties = new RegisteredEventStore(Options.Create(new WebHookDeliveryOptions())).GetEventObjectProperties(typeof(FakeUserEvent).FullName).Properties;
 
             Assert.Contains(nameof(FakeUser.UserName), properties);
             Assert.DoesNotContain(nameof(FakeUser.PasswordHash), properties);
@@ -370,6 +368,52 @@ namespace VirtoCommerce.WebhooksModule.Tests
             : base(changedEntries)
             {
             }
+        }
+
+        [Fact]
+        public async Task HandleEvent_EntityWithoutId_SendsANullId_AndReadsNamesExactly()
+        {
+            // Arrange
+            var fakeHandlerRegistrar = new FakeHandlerRegistrar();
+            var mockedWebHookSearchService = new Mock<IWebHookSearchService>();
+            mockedWebHookSearchService.Setup(x => x.SearchAsync(It.IsAny<WebhookSearchCriteria>())).ReturnsAsync(
+                new WebhookSearchResult
+                {
+                    Results = new List<Webhook>
+                    {
+                        new Webhook
+                        {
+                            Id = "webhook1",
+                            Payloads = new[] { new WebHookPayload { EventPropertyName = "Number" }, new WebHookPayload { EventPropertyName = "number" } },
+                        }
+                    },
+                    TotalCount = 1,
+                });
+
+            var webHookRequest = default(WebhookRequest);
+            var mockedBackgroundJob = new Mock<IBackgroundJob>();
+            mockedBackgroundJob.Setup(x => x.Enqueue<NotifyWebhookJob>(It.IsAny<object>(), It.IsAny<EnqueueOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<object, EnqueueOptions, CancellationToken>((payload, options, token) => webHookRequest = (WebhookRequest)payload)
+                .ReturnsAsync("job-id");
+            BackgroundJob.Initialize(new ServiceCollection().AddScoped(_ => mockedBackgroundJob.Object).BuildServiceProvider());
+
+            var webhookManager = CreateManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
+            webhookManager.SubscribeToAllEvents();
+            var eventHandler = (ICancellableEventHandler<DomainEvent>)fakeHandlerRegistrar.Handlers.First(x => x is ICancellableEventHandler<DomainEvent>);
+
+            // Act
+            await eventHandler.Handle(new FakeEvent(new[] { new GenericChangedEntry<FakeEntity>(new FakeEntity { Id = null, Number = 15M }, EntryState.Added) }), CancellationToken.None);
+
+            // Assert
+            var result = JArray.Parse(webHookRequest.WebhooksPayload["webhook1"]).First;
+            Assert.Equal(JTokenType.Null, result[nameof(FakeEntity.Id)].Type);
+            Assert.Equal("15", result["Number"].ToString());
+            Assert.Equal(JTokenType.Null, result["number"].Type);
+        }
+
+        private static WebHookManager CreateManager(IEventHandlerRegistrar eventHandlerRegistrar, IWebHookSearchService webHookSearchService, IWebHookSender webHookSender)
+        {
+            return new WebHookManager(eventHandlerRegistrar, webHookSearchService, webHookSender, NullLogger<WebHookManager>.Instance, Options.Create(new WebHookDeliveryOptions()));
         }
 
         public class FakeEntity : IEntity

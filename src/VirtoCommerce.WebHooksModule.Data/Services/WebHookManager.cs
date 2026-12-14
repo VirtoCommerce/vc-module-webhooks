@@ -30,6 +30,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         private readonly ILogger<WebHookManager> _logger;
         private readonly WebHookDeliveryOptions _deliveryOptions;
 
+        [Obsolete("Use the constructor with ILogger and IOptions<WebHookDeliveryOptions>: this one ignores the configured payload exclusions.", DiagnosticId = "VC0014", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
         public WebHookManager(
             IEventHandlerRegistrar eventHandlerRegistrar,
             IWebHookSearchService webHookSearchService,
@@ -38,6 +39,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         {
         }
 
+        [Obsolete("Use the constructor with ILogger and IOptions<WebHookDeliveryOptions>: this one ignores the configured payload exclusions.", DiagnosticId = "VC0014", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
         public WebHookManager(
             IEventHandlerRegistrar eventHandlerRegistrar,
             IWebHookSearchService webHookSearchService,
@@ -115,7 +117,11 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             {
                 var webhooksPayload = new Dictionary<string, string>();
                 var webHooks = new List<Webhook>();
-                var entities = domainEvent.GetEntityWithInterface<IEntity>();
+                var entities = TryCreatePayloadEntities(eventId, domainEvent.GetEntityWithInterface<IEntity>());
+                if (entities == null)
+                {
+                    return;
+                }
 
                 foreach (var webHook in webHookSearchResult.Results)
                 {
@@ -144,15 +150,36 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         }
 
         /// <summary>
-        /// Builds the payload of one webhook, or returns null when the webhook's payload properties cannot be read
-        /// from the event's entities. Such a webhook is skipped, so it cannot fail the code that raised the event
-        /// or the delivery to the other webhooks.
+        /// Serializes each entity of the event once, without the properties that are never sent, for all webhooks of the event.
+        /// Returns null, and logs a warning, when an entity cannot be serialized or a configured exclusion is not valid.
         /// </summary>
-        private string TryResolvePayload(string eventId, Webhook webHook, DomainEventObject<IEntity>[] entities)
+        private PayloadEntity[] TryCreatePayloadEntities(string eventId, DomainEventObject<IEntity>[] entities)
         {
             try
             {
-                return JsonConvert.SerializeObject(ResolveEventPropertiesFromEventEntities(webHook, entities));
+                return entities
+                    .Select(x => new PayloadEntity(x.NewEntry, ToPayloadObject(x.NewEntry), x.OldEntry != null ? ToPayloadObject(x.OldEntry) : null))
+                    .ToArray();
+            }
+            catch (Exception ex) when (ex is JsonException or ArgumentException)
+            {
+                _logger.LogWarning(ex, "Webhooks are not notified of event {EventId}: its entities cannot be prepared for a payload.", eventId);
+
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Builds the payload of one webhook, or returns null when the webhook's payload properties are not valid.
+        /// Such a webhook is skipped, so it cannot fail the code that raised the event or the delivery to the other webhooks.
+        /// </summary>
+        private string TryResolvePayload(string eventId, Webhook webHook, PayloadEntity[] entities)
+        {
+            try
+            {
+                var propertyNames = GetPayloadPropertyNames(webHook);
+
+                return JsonConvert.SerializeObject(entities.Select(x => ResolveEventPropertiesFromEventEntity(propertyNames, x)).ToList());
             }
             catch (Exception ex) when (ex is JsonException or ArgumentException)
             {
@@ -162,54 +189,44 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             }
         }
 
-        private List<Dictionary<string, JToken>> ResolveEventPropertiesFromEventEntities(Webhook webHook, DomainEventObject<IEntity>[] entities)
+        private static string[] GetPayloadPropertyNames(Webhook webHook)
         {
-            var entityPayload = new List<Dictionary<string, JToken>>();
-
-            foreach (var entity in entities)
-            {
-                var currentResult = ResolveEventPropertiesFromEventEntity(webHook, entity);
-                entityPayload.Add(currentResult);
-            }
-
-            return entityPayload;
-        }
-
-        /// <summary>
-        /// Takes the webhook's payload properties from the entity, read by name, after the properties that are never sent
-        /// (secrets of users and other excluded properties) are removed.
-        /// </summary>
-        private Dictionary<string, JToken> ResolveEventPropertiesFromEventEntity(Webhook webHook, DomainEventObject<IEntity> entity)
-        {
-            var propertyNames = webHook.Payloads.Select(x => x.EventPropertyName).ToArray();
+            var propertyNames = (webHook.Payloads ?? []).Select(x => x?.EventPropertyName).ToArray();
             var invalidNames = propertyNames.Where(x => !WebHookPayloadProperties.IsValidName(x)).ToArray();
             if (invalidNames.Length > 0)
             {
                 throw new ArgumentException($"Payload property names that are not valid: {string.Join(", ", invalidNames)}.", nameof(webHook));
             }
 
-            var jObject = ToPayloadObject(entity.NewEntry);
+            return propertyNames;
+        }
+
+        /// <summary>
+        /// Takes the webhook's payload properties from the entity, read by name. The entity's serialized form has
+        /// the properties that are never sent (secrets of users and other excluded properties) removed already.
+        /// </summary>
+        private static Dictionary<string, JToken> ResolveEventPropertiesFromEventEntity(string[] propertyNames, PayloadEntity entity)
+        {
             var currentResult = new Dictionary<string, JToken>
             {
                 // Add Generic Properties ObjectType and Id
-                { WebHookPayloadProperties.ObjectTypeProperty, JToken.FromObject(entity.NewEntry.GetType().FullName) },
-                { WebHookPayloadProperties.IdProperty, JToken.FromObject(entity.NewEntry.Id ?? string.Empty) }
+                { WebHookPayloadProperties.ObjectTypeProperty, JToken.FromObject(entity.Entry.GetType().FullName) },
+                { WebHookPayloadProperties.IdProperty, entity.Entry.Id != null ? JToken.FromObject(entity.Entry.Id) : JValue.CreateNull() }
             };
 
             // Add properties from new entity
             foreach (var propertyName in propertyNames)
             {
-                currentResult.Add(propertyName, WebHookPayloadProperties.Read(jObject, propertyName));
+                currentResult.Add(propertyName, WebHookPayloadProperties.Read(entity.NewObject, propertyName));
             }
 
             // Add properties from old entity
-            if (entity.OldEntry != null)
+            if (entity.OldObject != null)
             {
                 var oldEntryObject = new JObject();
-                var jOldObject = ToPayloadObject(entity.OldEntry);
                 foreach (var propertyName in propertyNames)
                 {
-                    oldEntryObject[propertyName] = WebHookPayloadProperties.Read(jOldObject, propertyName);
+                    oldEntryObject[propertyName] = WebHookPayloadProperties.Read(entity.OldObject, propertyName);
                 }
                 currentResult.Add(WebHookPayloadProperties.PreviousProperty, oldEntryObject);
             }
@@ -224,6 +241,11 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
 
             return jObject;
         }
+
+        /// <summary>
+        /// An entity of the event with its serialized new and old forms, shared by all webhooks of the event.
+        /// </summary>
+        private sealed record PayloadEntity(IEntity Entry, JObject NewObject, JObject OldObject);
 
         protected virtual async Task<WebhookSendResponse> NotifyWebHook(string eventId, string webHookPayload, Webhook webHook, CancellationToken cancellationToken)
         {

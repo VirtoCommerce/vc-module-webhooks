@@ -25,7 +25,7 @@ The Webhooks module enables real-time event-driven notifications within the Virt
 |---------|------|---------|-------------|
 | `Webhooks.General.SendRetryCount` | Integer | `3` | Number of retry attempts for failed webhook deliveries |
 | `Webhooks.General.LatestErrorCount` | Integer | `5` | Number of recent error entries retained per webhook |
-| `Webhooks.General.MaxResponseContentLength` | Integer | `65536` | Most bytes of a receiver's response that are read and kept in the feed; 0 or less means the default |
+| `Webhooks.General.MaxResponseContentLength` | Integer | `65536` | Most bytes of a receiver's response that are read and kept in the feed; 0 or less means the default, and values above 10485760 (10 MB) are lowered to it |
 
 ### Delivery and Payload Options
 
@@ -43,7 +43,7 @@ Optional, in the `Webhooks` section of `appsettings.json`:
 
 | Option | Description |
 |--------|-------------|
-| `AllowedInternalHosts` | Host names or IP addresses of internal receivers. Any other host must resolve to a public address; delivery does not go through a system proxy. |
+| `AllowedInternalHosts` | Host names or IP addresses of internal receivers; an IPv6 address may be written with or without brackets. Any other host must resolve to a public address. Delivery does not go through a system proxy and does not follow redirects. |
 | `ExcludedPayloadProperties` | Property names that are never sent, at any depth. Added to the built-in list: `PasswordHash`, `SecurityStamp`, `ConcurrencyStamp`, `Password`. |
 | `ExcludedPayloadPaths` | JSON paths that are never sent, by the full name of the entity type (`*` for every type). Added to the built-in paths for users (external login keys) and server certificates. |
 
@@ -52,8 +52,9 @@ Configured values extend the built-in lists; they cannot remove them. Excluded p
 ### Webhook Rules
 
 * The URL must be an absolute `http` or `https` address.
-* Payload properties are property names or dotted paths, such as `Address.City`. Each is used once; `Id`, `ObjectType` and `__Previous` are added to every payload and cannot be selected.
-* The Basic password, Bearer token and custom header value are shown as `********`. Saving `********` back keeps the stored value; type a new value to replace it.
+* Payload properties are property names or dotted paths, such as `Address.City`, matched exactly, including letter case. Each is used once; `Id`, `ObjectType` and `__Previous` are added to every payload and cannot be selected.
+* The Basic password, Bearer token and custom header value are shown as `********`. Saving `********` back keeps the stored value; type a new value to replace it. For this reason `********` itself cannot be set as a secret.
+* A receiver must answer the delivery itself: a redirect response is recorded as a failed delivery and is not followed.
 
 ### Permissions
 

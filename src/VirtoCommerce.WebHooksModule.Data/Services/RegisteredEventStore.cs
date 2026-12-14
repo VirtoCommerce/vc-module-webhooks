@@ -21,6 +21,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         private readonly object _lock = new object();
         private readonly WebHookDeliveryOptions _deliveryOptions;
 
+        [Obsolete("Use the constructor with IOptions<WebHookDeliveryOptions>: this one ignores the configured payload exclusions.", DiagnosticId = "VC0014", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
         public RegisteredEventStore()
             : this(Options.Create(new WebHookDeliveryOptions()))
         {

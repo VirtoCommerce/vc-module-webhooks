@@ -33,7 +33,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Utils
         }
 
         /// <summary>
-        /// Reads a property, or a dotted path of properties, by name. Returns a JSON null when it is not there.
+        /// Reads a property, or a dotted path of properties, by its exact name. Returns a JSON null when it is not there.
         /// </summary>
         public static JToken Read(JObject entity, string name)
         {
@@ -45,7 +45,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Utils
                     return JValue.CreateNull();
                 }
 
-                current = currentObject.Property(part, StringComparison.OrdinalIgnoreCase)?.Value;
+                current = currentObject.Property(part, StringComparison.Ordinal)?.Value;
             }
 
             return current ?? JValue.CreateNull();

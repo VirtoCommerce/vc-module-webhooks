@@ -72,16 +72,30 @@ namespace VirtoCommerce.WebhooksModule.Tests
         }
 
         [Fact]
-        public async Task Send_RedirectFromAllowedHostToInternalHost_IsRefused()
+        public async Task Send_RedirectResponse_IsNotFollowed()
         {
-            using var internalReceiver = new LocalReceiver();
-            var internalUrl = internalReceiver.Url.Replace("127.0.0.1", "localhost");
-            using var allowedReceiver = new LocalReceiver($"HTTP/1.1 307 Temporary Redirect\r\nLocation: {internalUrl}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            using var otherReceiver = new LocalReceiver();
+            using var receiver = new LocalReceiver($"HTTP/1.1 307 Temporary Redirect\r\nLocation: {otherReceiver.Url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             var client = CreateClient("127.0.0.1");
 
-            await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.PostAsync(allowedReceiver.Url, new StringContent("{}"), TestContext.Current.CancellationToken));
-            Assert.True(allowedReceiver.WasCalled);
-            Assert.False(internalReceiver.WasCalled);
+            var response = await client.PostAsync(receiver.Url, new StringContent("{}"), TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);
+            Assert.True(receiver.WasCalled);
+            Assert.False(otherReceiver.WasCalled);
+        }
+
+        [Theory]
+        [InlineData("::1")]
+        [InlineData("[::1]")]
+        public async Task Send_ToAllowedIPv6Literal_IsDelivered(string allowedHost)
+        {
+            using var receiver = new LocalReceiver(address: IPAddress.IPv6Loopback);
+            var client = CreateClient(allowedHost);
+
+            var response = await client.PostAsync(receiver.Url, new StringContent("{}"), TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
 
         private static HttpClient CreateClient(params string[] allowedInternalHosts)
@@ -100,11 +114,12 @@ namespace VirtoCommerce.WebhooksModule.Tests
         {
             private const string OkResponse = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
-            private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+            private readonly TcpListener _listener;
             private readonly string _response;
 
-            public LocalReceiver(string response = OkResponse)
+            public LocalReceiver(string response = OkResponse, IPAddress address = null)
             {
+                _listener = new TcpListener(address ?? IPAddress.Loopback, 0);
                 _response = response;
                 _listener.Start();
                 _ = AnswerAsync();
@@ -112,7 +127,9 @@ namespace VirtoCommerce.WebhooksModule.Tests
 
             public bool WasCalled { get; private set; }
 
-            public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/hook";
+            public string Url => _listener.LocalEndpoint is IPEndPoint { AddressFamily: AddressFamily.InterNetworkV6 } endpoint
+                ? $"http://[::1]:{endpoint.Port}/hook"
+                : $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/hook";
 
             private async Task AnswerAsync()
             {

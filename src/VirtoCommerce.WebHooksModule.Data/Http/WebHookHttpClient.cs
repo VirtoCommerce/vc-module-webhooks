@@ -20,14 +20,15 @@ namespace VirtoCommerce.WebHooksModule.Data.Http
     /// <see cref="WebHookDeliveryOptions.AllowedInternalHosts"/> are delivered to whatever their address.
     /// </summary>
     /// <remarks>
-    /// No proxy: the dialed address would then be the proxy's.
+    /// No proxy: the dialed address would then be the proxy's. No redirects: a receiver answers itself, and a redirect would
+    /// carry the webhook's custom authentication header to another host.
     /// </remarks>
     public static class WebHookHttpClient
     {
         public const string Name = "webhooks";
 
-        // The platform's check, IPAddressExtensions.IsPublic, plus what it does not cover in platform 3.1107: the Azure
-        // WireServer and the SIIT range.
+        // The platform's check, IPAddressExtensions.IsPublic, plus two ranges checked here as well: the Azure WireServer
+        // and the SIIT range.
         private static readonly IPNetwork _azureWireServer = IPNetwork.Parse("168.63.129.16/32");
         private static readonly IPNetwork _siitNetwork = IPNetwork.Parse("::ffff:0:0:0/96");
 
@@ -57,15 +58,22 @@ namespace VirtoCommerce.WebHooksModule.Data.Http
                     var options = provider.GetRequiredService<IOptions<WebHookDeliveryOptions>>().Value;
                     var allowedHosts = (options.AllowedInternalHosts ?? [])
                         .Where(x => !string.IsNullOrWhiteSpace(x))
-                        .Select(x => x.Trim())
+                        .Select(NormalizeHost)
                         .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
                     return new SocketsHttpHandler
                     {
                         UseProxy = false,
+                        AllowAutoRedirect = false,
                         ConnectCallback = (context, cancellationToken) => ConnectAsync(context, allowedHosts, cancellationToken),
                     };
                 });
+        }
+
+        // An IPv6 address literal comes with brackets in a URL ("[::1]") and may be configured without them
+        private static string NormalizeHost(string host)
+        {
+            return host.Trim().TrimStart('[').TrimEnd(']');
         }
 
         // The address itself and the IPv4 address it carries, if any
@@ -91,7 +99,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Http
         {
             var host = context.DnsEndPoint.Host;
             var addresses = await Dns.GetHostAddressesAsync(host, cancellationToken);
-            var allowedAddresses = allowedHosts.Contains(host) ? addresses : addresses.Where(IsPublicAddress).ToArray();
+            var allowedAddresses = allowedHosts.Contains(NormalizeHost(host)) ? addresses : addresses.Where(IsPublicAddress).ToArray();
             if (allowedAddresses.Length == 0)
             {
                 throw new IOException($"Host '{host}' is not a public address. Webhooks are delivered to public hosts and to the allowed internal hosts only.");

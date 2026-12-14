@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
@@ -9,6 +10,7 @@ using VirtoCommerce.WebhooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core;
 using VirtoCommerce.WebHooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core.Services;
+using VirtoCommerce.WebHooksModule.Data.Http;
 using VirtoCommerce.WebHooksModule.Data.Utils;
 
 namespace VirtoCommerce.WebHooksModule.Data.Services
@@ -58,7 +60,8 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         }
 
         /// <summary>
-        /// The most bytes of a receiver's response that are read and kept, from the setting; 0 or less means the default.
+        /// The most bytes of a receiver's response that are read and kept, from the setting: 0 or less means the default,
+        /// and a value above <see cref="ModuleConstants.MaxAllowedResponseContentLength"/> is lowered to it.
         /// </summary>
         protected int MaxResponseContentLength
         {
@@ -67,7 +70,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
                 if (_maxResponseContentLength == null)
                 {
                     var value = _settingsManager.GetValue<int>(ModuleConstants.Settings.General.ResponseContentLengthLimit);
-                    _maxResponseContentLength = value > 0 ? value : ModuleConstants.MaxResponseContentLength;
+                    _maxResponseContentLength = value > 0 ? Math.Min(value, ModuleConstants.MaxAllowedResponseContentLength) : ModuleConstants.MaxResponseContentLength;
                 }
 
                 return (int)_maxResponseContentLength;
@@ -110,7 +113,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             try
             {
                 using var request = CreateWebHookRequest(webHookWorkItem);
-                var httpClient = _httpClientFactory.CreateClient("webhooks");
+                var httpClient = _httpClientFactory.CreateClient(WebHookHttpClient.Name);
 
                 // Headers only: the body is read by ReadResponseContentAsync, which bounds it
                 using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
@@ -149,15 +152,23 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         {
             await using var stream = await response.Content.ReadAsStreamAsync();
 
-            var buffer = new byte[MaxResponseContentLength];
-            var length = 0;
-            int bytesRead;
-            while (length < buffer.Length && (bytesRead = await stream.ReadAsync(buffer.AsMemory(length))) > 0)
+            var limit = MaxResponseContentLength;
+            var buffer = ArrayPool<byte>.Shared.Rent(limit);
+            try
             {
-                length += bytesRead;
-            }
+                var length = 0;
+                int bytesRead;
+                while (length < limit && (bytesRead = await stream.ReadAsync(buffer.AsMemory(length, limit - length))) > 0)
+                {
+                    length += bytesRead;
+                }
 
-            return GetEncoding(response.Content).GetString(buffer, 0, length);
+                return GetEncoding(response.Content).GetString(buffer, 0, length);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
 
         private static Encoding GetEncoding(HttpContent content)
