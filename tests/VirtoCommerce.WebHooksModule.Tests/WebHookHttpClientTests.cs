@@ -71,6 +71,19 @@ namespace VirtoCommerce.WebhooksModule.Tests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
 
+        [Fact]
+        public async Task Send_RedirectFromAllowedHostToInternalHost_IsRefused()
+        {
+            using var internalReceiver = new LocalReceiver();
+            var internalUrl = internalReceiver.Url.Replace("127.0.0.1", "localhost");
+            using var allowedReceiver = new LocalReceiver($"HTTP/1.1 307 Temporary Redirect\r\nLocation: {internalUrl}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            var client = CreateClient("127.0.0.1");
+
+            await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.PostAsync(allowedReceiver.Url, new StringContent("{}"), TestContext.Current.CancellationToken));
+            Assert.True(allowedReceiver.WasCalled);
+            Assert.False(internalReceiver.WasCalled);
+        }
+
         private static HttpClient CreateClient(params string[] allowedInternalHosts)
         {
             var services = new ServiceCollection();
@@ -85,10 +98,14 @@ namespace VirtoCommerce.WebhooksModule.Tests
         /// </summary>
         private sealed class LocalReceiver : IDisposable
         {
-            private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+            private const string OkResponse = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
-            public LocalReceiver()
+            private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+            private readonly string _response;
+
+            public LocalReceiver(string response = OkResponse)
             {
+                _response = response;
                 _listener.Start();
                 _ = AnswerAsync();
             }
@@ -105,7 +122,7 @@ namespace VirtoCommerce.WebhooksModule.Tests
                     WasCalled = true;
                     var buffer = new byte[4096];
                     await socket.ReceiveAsync(buffer, SocketFlags.None);
-                    await socket.SendAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), SocketFlags.None);
+                    await socket.SendAsync(Encoding.ASCII.GetBytes(_response), SocketFlags.None);
                 }
                 catch (ObjectDisposedException)
                 {

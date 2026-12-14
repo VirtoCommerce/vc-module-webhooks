@@ -85,6 +85,23 @@ namespace VirtoCommerce.WebhooksModule.Tests
             Assert.InRange(_loggedFeedEntry.ResponseBody.Length, 1, limit);
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        [InlineData(int.MinValue)]
+        public async Task SendWebHookAsync_ResponseLimitSettingZeroOrLess_UsesTheDefaultLimit(int limit)
+        {
+            var content = new CountingStream(HugeResponseLength);
+            using var sender = CreateSender(HttpStatusCode.OK, new StreamContent(content), limit);
+
+            var response = await sender.SendWebHookAsync(CreateWorkItem());
+
+            Assert.True(response.IsSuccessfull);
+            Assert.Equal(ExpectedResponseLimit, content.BytesRead);
+            Assert.Equal(ExpectedResponseLimit, response.ResponseParams.Body.Length);
+            Assert.Equal(ExpectedResponseLimit, _loggedFeedEntry.ResponseBody.Length);
+        }
+
         private RetriableWebHookSender CreateSender(HttpStatusCode statusCode, Stream content)
         {
             return CreateSender(statusCode, new StreamContent(content));
