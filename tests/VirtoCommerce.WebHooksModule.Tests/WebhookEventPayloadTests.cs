@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Newtonsoft.Json.Linq;
 using VirtoCommerce.Platform.Core.Common;
@@ -229,6 +231,145 @@ namespace VirtoCommerce.WebhooksModule.Tests
 
             // Assert
             mockedBackgroundJob.Verify(x => x.Enqueue<NotifyWebhookJob>(It.IsAny<object>(), It.IsAny<EnqueueOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleEvent_UserSecrets_AreNotSentEvenWhenSelected()
+        {
+            // Arrange
+            var fakeHandlerRegistrar = new FakeHandlerRegistrar();
+            var mockedWebHookSearchService = new Mock<IWebHookSearchService>();
+            mockedWebHookSearchService.Setup(x => x.SearchAsync(It.IsAny<WebhookSearchCriteria>())).ReturnsAsync(
+                new WebhookSearchResult
+                {
+                    Results = new List<Webhook>
+                    {
+                        new Webhook
+                        {
+                            Id = "webhook1",
+                            Payloads = new[]
+                            {
+                                new WebHookPayload { EventPropertyName = nameof(FakeUser.UserName) },
+                                new WebHookPayload { EventPropertyName = nameof(FakeUser.PasswordHash) },
+                                new WebHookPayload { EventPropertyName = nameof(FakeUser.SecurityStamp) },
+                                new WebHookPayload { EventPropertyName = nameof(FakeUser.Accounts) },
+                            },
+                        }
+                    },
+                    TotalCount = 1,
+                });
+
+            var webHookRequest = default(WebhookRequest);
+            var mockedBackgroundJob = new Mock<IBackgroundJob>();
+            mockedBackgroundJob.Setup(x => x.Enqueue<NotifyWebhookJob>(It.IsAny<object>(), It.IsAny<EnqueueOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<object, EnqueueOptions, CancellationToken>((payload, options, token) => webHookRequest = (WebhookRequest)payload)
+                .ReturnsAsync("job-id");
+            BackgroundJob.Initialize(new ServiceCollection().AddScoped(_ => mockedBackgroundJob.Object).BuildServiceProvider());
+
+            var webhookManager = new WebHookManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object);
+            webhookManager.SubscribeToAllEvents();
+            var eventHandler = (ICancellableEventHandler<DomainEvent>)fakeHandlerRegistrar.Handlers.First(x => x is ICancellableEventHandler<DomainEvent>);
+
+            static FakeUser CreateUser(string hash) => new FakeUser
+            {
+                Id = "user1",
+                UserName = "buyer",
+                PasswordHash = hash,
+                SecurityStamp = "stamp-" + hash,
+                Accounts = new[] { new FakeAccount { Login = "buyer", PasswordHash = hash } },
+            };
+
+            // Act
+            await eventHandler.Handle(new FakeUserEvent(new[] { new GenericChangedEntry<FakeUser>(CreateUser("new-hash"), CreateUser("old-hash"), EntryState.Modified) }), CancellationToken.None);
+
+            // Assert
+            var payload = webHookRequest.WebhooksPayload["webhook1"];
+            Assert.DoesNotContain("new-hash", payload);
+            Assert.DoesNotContain("old-hash", payload);
+            var result = JArray.Parse(payload).First;
+            Assert.Equal("buyer", result[nameof(FakeUser.UserName)].ToString());
+            Assert.Equal("buyer", result.SelectToken("Accounts[0].Login").ToString());
+        }
+
+        [Fact]
+        public async Task HandleEvent_ConfiguredExclusions_AreNotSent()
+        {
+            // Arrange
+            var fakeHandlerRegistrar = new FakeHandlerRegistrar();
+            var mockedWebHookSearchService = new Mock<IWebHookSearchService>();
+            mockedWebHookSearchService.Setup(x => x.SearchAsync(It.IsAny<WebhookSearchCriteria>())).ReturnsAsync(
+                new WebhookSearchResult
+                {
+                    Results = new List<Webhook>
+                    {
+                        new Webhook
+                        {
+                            Id = "webhook1",
+                            Payloads = new[]
+                            {
+                                new WebHookPayload { EventPropertyName = nameof(FakeEntity.Number) },
+                                new WebHookPayload { EventPropertyName = nameof(FakeEntity.Values) },
+                            },
+                        }
+                    },
+                    TotalCount = 1,
+                });
+
+            var webHookRequest = default(WebhookRequest);
+            var mockedBackgroundJob = new Mock<IBackgroundJob>();
+            mockedBackgroundJob.Setup(x => x.Enqueue<NotifyWebhookJob>(It.IsAny<object>(), It.IsAny<EnqueueOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<object, EnqueueOptions, CancellationToken>((payload, options, token) => webHookRequest = (WebhookRequest)payload)
+                .ReturnsAsync("job-id");
+            BackgroundJob.Initialize(new ServiceCollection().AddScoped(_ => mockedBackgroundJob.Object).BuildServiceProvider());
+
+            var deliveryOptions = new WebHookDeliveryOptions { ExcludedPayloadProperties = [nameof(FakeEntity.Number)] };
+            deliveryOptions.ExcludedPayloadPaths[typeof(FakeEntity).FullName] = ["$.Values"];
+            var webhookManager = new WebHookManager(fakeHandlerRegistrar, mockedWebHookSearchService.Object, new Mock<IWebHookSender>().Object,
+                NullLogger<WebHookManager>.Instance, Options.Create(deliveryOptions));
+            webhookManager.SubscribeToAllEvents();
+            var eventHandler = (ICancellableEventHandler<DomainEvent>)fakeHandlerRegistrar.Handlers.First(x => x is ICancellableEventHandler<DomainEvent>);
+
+            // Act
+            await eventHandler.Handle(new FakeEvent(new[] { new GenericChangedEntry<FakeEntity>(new FakeEntity { Id = "entity1", Number = 15M, Values = ["secret"] }, EntryState.Added) }), CancellationToken.None);
+
+            // Assert
+            var result = JArray.Parse(webHookRequest.WebhooksPayload["webhook1"]).First;
+            Assert.Equal(JTokenType.Null, result[nameof(FakeEntity.Number)].Type);
+            Assert.Equal(JTokenType.Null, result[nameof(FakeEntity.Values)].Type);
+            Assert.Equal("entity1", result[nameof(FakeEntity.Id)].ToString());
+        }
+
+        [Fact]
+        public void GetEventObjectProperties_UserSecrets_AreNotOffered()
+        {
+            var properties = new RegisteredEventStore().GetEventObjectProperties(typeof(FakeUserEvent).FullName).Properties;
+
+            Assert.Contains(nameof(FakeUser.UserName), properties);
+            Assert.DoesNotContain(nameof(FakeUser.PasswordHash), properties);
+            Assert.DoesNotContain(nameof(FakeUser.SecurityStamp), properties);
+        }
+
+        public class FakeUser : IEntity
+        {
+            public string Id { get; set; }
+            public string UserName { get; set; }
+            public string PasswordHash { get; set; }
+            public string SecurityStamp { get; set; }
+            public FakeAccount[] Accounts { get; set; }
+        }
+
+        public class FakeAccount
+        {
+            public string Login { get; set; }
+            public string PasswordHash { get; set; }
+        }
+
+        public class FakeUserEvent : GenericChangedEntryEvent<FakeUser>
+        {
+            public FakeUserEvent(IEnumerable<GenericChangedEntry<FakeUser>> changedEntries)
+            : base(changedEntries)
+            {
+            }
         }
 
         public class FakeEntity : IEntity

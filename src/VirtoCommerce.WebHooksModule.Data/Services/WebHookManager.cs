@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using VirtoCommerce.Platform.Core.Common;
@@ -15,6 +16,7 @@ using VirtoCommerce.WebhooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core.Services;
 using VirtoCommerce.WebHooksModule.Data.BackgroundJobs;
+using VirtoCommerce.WebHooksModule.Data.Utils;
 
 namespace VirtoCommerce.WebHooksModule.Data.Services
 {
@@ -26,6 +28,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         private readonly IWebHookSearchService _webHookSearchService;
         private readonly IWebHookSender _webHookSender;
         private readonly ILogger<WebHookManager> _logger;
+        private readonly WebHookDeliveryOptions _deliveryOptions;
 
         public WebHookManager(
             IEventHandlerRegistrar eventHandlerRegistrar,
@@ -40,11 +43,22 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             IWebHookSearchService webHookSearchService,
             IWebHookSender webHookSender,
             ILogger<WebHookManager> logger)
+            : this(eventHandlerRegistrar, webHookSearchService, webHookSender, logger, Options.Create(new WebHookDeliveryOptions()))
+        {
+        }
+
+        public WebHookManager(
+            IEventHandlerRegistrar eventHandlerRegistrar,
+            IWebHookSearchService webHookSearchService,
+            IWebHookSender webHookSender,
+            ILogger<WebHookManager> logger,
+            IOptions<WebHookDeliveryOptions> deliveryOptions)
         {
             _eventHandlerRegistrar = eventHandlerRegistrar;
             _webHookSearchService = webHookSearchService;
             _webHookSender = webHookSender;
             _logger = logger;
+            _deliveryOptions = deliveryOptions.Value;
         }
 
         /// <inheritdoc />
@@ -148,7 +162,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             }
         }
 
-        private static List<Dictionary<string, JToken>> ResolveEventPropertiesFromEventEntities(Webhook webHook, DomainEventObject<IEntity>[] entities)
+        private List<Dictionary<string, JToken>> ResolveEventPropertiesFromEventEntities(Webhook webHook, DomainEventObject<IEntity>[] entities)
         {
             var entityPayload = new List<Dictionary<string, JToken>>();
 
@@ -161,36 +175,54 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             return entityPayload;
         }
 
-        private static Dictionary<string, JToken> ResolveEventPropertiesFromEventEntity(Webhook webHook, DomainEventObject<IEntity> entity)
+        /// <summary>
+        /// Takes the webhook's payload properties from the entity, read by name, after the properties that are never sent
+        /// (secrets of users and other excluded properties) are removed.
+        /// </summary>
+        private Dictionary<string, JToken> ResolveEventPropertiesFromEventEntity(Webhook webHook, DomainEventObject<IEntity> entity)
         {
-            var jObject = JObject.FromObject(entity.NewEntry);
+            var propertyNames = webHook.Payloads.Select(x => x.EventPropertyName).ToArray();
+            var invalidNames = propertyNames.Where(x => !WebHookPayloadProperties.IsValidName(x)).ToArray();
+            if (invalidNames.Length > 0)
+            {
+                throw new ArgumentException($"Payload property names that are not valid: {string.Join(", ", invalidNames)}.", nameof(webHook));
+            }
+
+            var jObject = ToPayloadObject(entity.NewEntry);
             var currentResult = new Dictionary<string, JToken>
             {
                 // Add Generic Properties ObjectType and Id
-                { "ObjectType", JToken.FromObject(entity.NewEntry.GetType().FullName) },
-                { "Id", JToken.FromObject(jObject.SelectToken("$.Id")) }
+                { WebHookPayloadProperties.ObjectTypeProperty, JToken.FromObject(entity.NewEntry.GetType().FullName) },
+                { WebHookPayloadProperties.IdProperty, JToken.FromObject(entity.NewEntry.Id ?? string.Empty) }
             };
 
             // Add properties from new entity
-            foreach (var webHookEventPayloadProperty in webHook.Payloads.Select(x => x.EventPropertyName))
+            foreach (var propertyName in propertyNames)
             {
-                currentResult.Add(webHookEventPayloadProperty, jObject.SelectToken($"$.{webHookEventPayloadProperty}"));
-
+                currentResult.Add(propertyName, WebHookPayloadProperties.Read(jObject, propertyName));
             }
 
             // Add properties from old entity
             if (entity.OldEntry != null)
             {
                 var oldEntryObject = new JObject();
-                var jOldObject = JObject.FromObject(entity.OldEntry);
-                foreach (var webHookEventPayloadProperty in webHook.Payloads.Select(x => x.EventPropertyName))
+                var jOldObject = ToPayloadObject(entity.OldEntry);
+                foreach (var propertyName in propertyNames)
                 {
-                    oldEntryObject[webHookEventPayloadProperty] = jOldObject.SelectToken($"$.{webHookEventPayloadProperty}");
+                    oldEntryObject[propertyName] = WebHookPayloadProperties.Read(jOldObject, propertyName);
                 }
-                currentResult.Add("__Previous", oldEntryObject);
+                currentResult.Add(WebHookPayloadProperties.PreviousProperty, oldEntryObject);
             }
 
             return currentResult;
+        }
+
+        private JObject ToPayloadObject(IEntity entry)
+        {
+            var jObject = JObject.FromObject(entry);
+            WebHookPayloadProperties.RemoveExcluded(jObject, entry.GetType(), _deliveryOptions);
+
+            return jObject;
         }
 
         protected virtual async Task<WebhookSendResponse> NotifyWebHook(string eventId, string webHookPayload, Webhook webHook, CancellationToken cancellationToken)

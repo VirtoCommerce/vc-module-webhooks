@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.WebhooksModule.Core.Extensions;
 using VirtoCommerce.WebhooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core.Services;
+using VirtoCommerce.WebHooksModule.Data.Utils;
 
 namespace VirtoCommerce.WebHooksModule.Data.Services
 {
@@ -17,6 +19,17 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
 
         private RegisteredEvent[] _registeredEvents;
         private readonly object _lock = new object();
+        private readonly WebHookDeliveryOptions _deliveryOptions;
+
+        public RegisteredEventStore()
+            : this(Options.Create(new WebHookDeliveryOptions()))
+        {
+        }
+
+        public RegisteredEventStore(IOptions<WebHookDeliveryOptions> deliveryOptions)
+        {
+            _deliveryOptions = deliveryOptions.Value;
+        }
 
         public RegisteredEvent[] GetAllEvents()
         {
@@ -53,6 +66,8 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
 
             var result = eventObjectType?.GetProperties()
                 .Where(x => !_ignoredProperties.Contains(x.Name, StringComparer.InvariantCultureIgnoreCase))
+                // Properties that are never sent, such as the password hash of a user, are not offered
+                .Where(x => !WebHookPayloadProperties.IsExcluded(x.Name, eventObjectType, _deliveryOptions))
                 .Select(x => x.Name).OrderBy(x => x)
                 ?.ToList() ?? new List<string>();
 

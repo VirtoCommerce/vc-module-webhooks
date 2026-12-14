@@ -27,6 +27,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         private readonly ISettingsManager _settingsManager;
         private int? _retryCount;
         private int? _latestErrorCount;
+        private int? _maxResponseContentLength;
 
         private bool _disposed;
 
@@ -53,6 +54,23 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
                 }
 
                 return (int)_latestErrorCount;
+            }
+        }
+
+        /// <summary>
+        /// The most bytes of a receiver's response that are read and kept, from the setting; 0 or less means the default.
+        /// </summary>
+        protected int MaxResponseContentLength
+        {
+            get
+            {
+                if (_maxResponseContentLength == null)
+                {
+                    var value = _settingsManager.GetValue<int>(ModuleConstants.Settings.General.MaxResponseContentLength);
+                    _maxResponseContentLength = value > 0 ? value : ModuleConstants.MaxResponseContentLength;
+                }
+
+                return (int)_maxResponseContentLength;
             }
         }
 
@@ -124,14 +142,14 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         }
 
         /// <summary>
-        /// Reads at most <see cref="ModuleConstants.MaxResponseContentLength"/> bytes of the receiver's response body.
+        /// Reads at most <see cref="MaxResponseContentLength"/> bytes of the receiver's response body.
         /// The rest is not read, so a receiver cannot make the platform buffer or store a response of any size.
         /// </summary>
         protected virtual async Task<string> ReadResponseContentAsync(HttpResponseMessage response)
         {
             await using var stream = await response.Content.ReadAsStreamAsync();
 
-            var buffer = new byte[ModuleConstants.MaxResponseContentLength];
+            var buffer = new byte[MaxResponseContentLength];
             var length = 0;
             int bytesRead;
             while (length < buffer.Length && (bytesRead = await stream.ReadAsync(buffer.AsMemory(length))) > 0)
@@ -197,7 +215,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             }
 
             // Create new record (not using and updating existing one!) for proper logging, as all Success entries are accumulated in one record in our current logging policy.
-            var feedEntry = WebHookFeedUtils.CreateSuccessEntry(webHookWorkItem, webHookSendResponse);
+            var feedEntry = WebHookFeedUtils.CreateSuccessEntry(webHookWorkItem, webHookSendResponse, MaxResponseContentLength);
 
             await _logger.LogAsync(feedEntry);
             webHookWorkItem.FeedEntry = feedEntry;
@@ -230,7 +248,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
 
             if (feedEntry == null)
             {
-                feedEntry = WebHookFeedUtils.CreateErrorEntry(webHookWorkItem, webHookSendResponse);
+                feedEntry = WebHookFeedUtils.CreateErrorEntry(webHookWorkItem, webHookSendResponse, MaxResponseContentLength);
             }
             else
             {

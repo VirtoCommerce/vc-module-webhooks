@@ -10,6 +10,11 @@ namespace VirtoCommerce.WebHooksModule.Core
         /// </summary>
         public const int MaxResponseContentLength = 64 * 1024;
 
+        /// <summary>
+        /// Shown instead of a stored receiver secret. Sent back on save, it keeps the stored value.
+        /// </summary>
+        public const string SecretMask = "********";
+
         public static class Security
         {
             public static class Permissions
@@ -47,7 +52,15 @@ namespace VirtoCommerce.WebHooksModule.Core
                     DefaultValue = DefaultLatestErrorCount
                 };
 
-                public static IEnumerable<SettingDescriptor> AllSettings => new List<SettingDescriptor> { SendRetryCount, LatestErrorCount };
+                public static SettingDescriptor MaxResponseContentLength { get; } = new SettingDescriptor
+                {
+                    Name = "Webhooks.General.MaxResponseContentLength",
+                    ValueType = SettingValueType.Integer,
+                    GroupName = "Webhooks|General",
+                    DefaultValue = ModuleConstants.MaxResponseContentLength
+                };
+
+                public static IEnumerable<SettingDescriptor> AllSettings => new List<SettingDescriptor> { SendRetryCount, LatestErrorCount, MaxResponseContentLength };
             }
         }
     }

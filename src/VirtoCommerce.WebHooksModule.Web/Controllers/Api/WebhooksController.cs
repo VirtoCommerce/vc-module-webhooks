@@ -9,6 +9,7 @@ using VirtoCommerce.WebhooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core;
 using VirtoCommerce.WebHooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core.Services;
+using VirtoCommerce.WebHooksModule.Data.Utils;
 
 namespace VirtoCommerce.WebHooksModule.Web.Controllers.Api
 {
@@ -53,8 +54,9 @@ namespace VirtoCommerce.WebHooksModule.Web.Controllers.Api
         public async Task<ActionResult<Webhook>> GetWebhookById(string id)
         {
             var result = await _webHookService.GetByIdsAsync(new[] { id });
+            var webhook = result?.FirstOrDefault();
 
-            return Ok(result?.FirstOrDefault());
+            return Ok(webhook != null ? WithMaskedSecrets(webhook) : null);
         }
 
         /// <summary>
@@ -77,6 +79,8 @@ namespace VirtoCommerce.WebHooksModule.Web.Controllers.Api
                 webHook.SuccessCount = webHookSuccessCounts.FirstOrDefault(w => w.Key.EqualsIgnoreCase(webHook.Id)).Value;
                 webHook.ErrorCount = webHookErrorCounts.FirstOrDefault(w => w.Key.EqualsIgnoreCase(webHook.Id)).Value;
             }
+
+            result.Results = result.Results.Select(WithMaskedSecrets).ToList();
 
             return Ok(result);
         }
@@ -126,9 +130,99 @@ namespace VirtoCommerce.WebHooksModule.Web.Controllers.Api
                 return BadRequest("A webhook can subscribe to registered events only.");
             }
 
+            if (!HasValidUrls(webhooks))
+            {
+                return BadRequest("A webhook URL must be an absolute http or https address.");
+            }
+
+            if (!HasValidPayloadProperties(webhooks))
+            {
+                return BadRequest("Payload properties must be distinct property names or dotted paths, other than Id, ObjectType and __Previous.");
+            }
+
+            await KeepStoredSecretsAsync(webhooks);
             await _webHookService.SaveChangesAsync(webhooks);
 
-            return Ok(webhooks);
+            return Ok(webhooks.Select(WithMaskedSecrets).ToArray());
+        }
+
+        /// <summary>
+        /// Returns a copy of the webhook whose receiver secrets are replaced with <see cref="ModuleConstants.SecretMask"/>:
+        /// the secrets are write-only.
+        /// </summary>
+        protected virtual Webhook WithMaskedSecrets(Webhook webhook)
+        {
+            var result = (Webhook)webhook.Clone();
+            result.BasicPassword = Mask(webhook.BasicPassword);
+            result.BearerToken = Mask(webhook.BearerToken);
+            result.CustomHttpHeaderValue = Mask(webhook.CustomHttpHeaderValue);
+
+            return result;
+        }
+
+        /// <summary>
+        /// A receiver secret sent back as <see cref="ModuleConstants.SecretMask"/> keeps the stored value; a new webhook has none.
+        /// </summary>
+        protected virtual async Task KeepStoredSecretsAsync(IList<Webhook> webhooks)
+        {
+            var maskedWebhooks = webhooks
+                .Where(x => x != null && (IsMasked(x.BasicPassword) || IsMasked(x.BearerToken) || IsMasked(x.CustomHttpHeaderValue)))
+                .ToList();
+            if (maskedWebhooks.Count == 0)
+            {
+                return;
+            }
+
+            var ids = maskedWebhooks.Where(x => !string.IsNullOrEmpty(x.Id)).Select(x => x.Id).Distinct().ToArray();
+            var stored = ids.Length > 0 ? await _webHookService.GetByIdsAsync(ids) : [];
+
+            foreach (var webhook in maskedWebhooks)
+            {
+                var storedWebhook = stored?.FirstOrDefault(x => x.Id.EqualsIgnoreCase(webhook.Id));
+                webhook.BasicPassword = Unmask(webhook.BasicPassword, storedWebhook?.BasicPassword);
+                webhook.BearerToken = Unmask(webhook.BearerToken, storedWebhook?.BearerToken);
+                webhook.CustomHttpHeaderValue = Unmask(webhook.CustomHttpHeaderValue, storedWebhook?.CustomHttpHeaderValue);
+            }
+        }
+
+        /// <summary>
+        /// Checks that every webhook URL is an absolute http or https address. A webhook without a URL is not delivered.
+        /// </summary>
+        protected virtual bool HasValidUrls(IEnumerable<Webhook> webhooks)
+        {
+            return (webhooks ?? [])
+                .Where(x => !string.IsNullOrEmpty(x?.Url))
+                .All(x => Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps));
+        }
+
+        /// <summary>
+        /// Checks that the payload properties of every webhook are distinct, valid names (see <see cref="WebHookPayloadProperties.IsValidName"/>).
+        /// </summary>
+        protected virtual bool HasValidPayloadProperties(IEnumerable<Webhook> webhooks)
+        {
+            return (webhooks ?? [])
+                .Where(x => x?.Payloads != null)
+                .All(x =>
+                {
+                    var names = x.Payloads.Select(p => p?.EventPropertyName).ToList();
+                    return names.All(WebHookPayloadProperties.IsValidName)
+                           && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == names.Count;
+                });
+        }
+
+        private static string Mask(string secret)
+        {
+            return string.IsNullOrEmpty(secret) ? secret : ModuleConstants.SecretMask;
+        }
+
+        private static bool IsMasked(string value)
+        {
+            return value == ModuleConstants.SecretMask;
+        }
+
+        private static string Unmask(string value, string storedValue)
+        {
+            return IsMasked(value) ? storedValue : value;
         }
 
         /// <summary>

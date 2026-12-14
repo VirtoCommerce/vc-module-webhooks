@@ -10,15 +10,33 @@ namespace VirtoCommerce.WebHooksModule.Data.Utils
     {
         public static WebhookFeedEntry CreateErrorEntry(WebhookWorkItem webHookWorkItem, WebhookSendResponse response)
         {
-            return CreateFeedEntry(WebhookFeedEntryType.Error, webHookWorkItem.EventId, response, webHookWorkItem.WebHook);
+            return CreateErrorEntry(webHookWorkItem, response, ModuleConstants.MaxResponseContentLength);
+        }
+
+        public static WebhookFeedEntry CreateErrorEntry(WebhookWorkItem webHookWorkItem, WebhookSendResponse response, int maxResponseContentLength)
+        {
+            return CreateFeedEntry(WebhookFeedEntryType.Error, webHookWorkItem.EventId, response, webHookWorkItem.WebHook, maxResponseContentLength);
         }
 
         public static WebhookFeedEntry CreateSuccessEntry(WebhookWorkItem webHookWorkItem, WebhookSendResponse response)
         {
-            return CreateFeedEntry(WebhookFeedEntryType.Success, webHookWorkItem.EventId, response, webHookWorkItem.WebHook);
+            return CreateSuccessEntry(webHookWorkItem, response, ModuleConstants.MaxResponseContentLength);
+        }
+
+        public static WebhookFeedEntry CreateSuccessEntry(WebhookWorkItem webHookWorkItem, WebhookSendResponse response, int maxResponseContentLength)
+        {
+            return CreateFeedEntry(WebhookFeedEntryType.Success, webHookWorkItem.EventId, response, webHookWorkItem.WebHook, maxResponseContentLength);
         }
 
         public static WebhookFeedEntry CreateFeedEntry(WebhookFeedEntryType entryType, string eventId, WebhookSendResponse response, Webhook webHook)
+        {
+            return CreateFeedEntry(entryType, eventId, response, webHook, ModuleConstants.MaxResponseContentLength);
+        }
+
+        /// <summary>
+        /// Creates a feed entry that keeps at most <paramref name="maxResponseContentLength"/> characters of the response body.
+        /// </summary>
+        public static WebhookFeedEntry CreateFeedEntry(WebhookFeedEntryType entryType, string eventId, WebhookSendResponse response, Webhook webHook, int maxResponseContentLength)
         {
             var result = new WebhookFeedEntry()
             {
@@ -31,7 +49,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Utils
                 RequestHeaders = GetJsonString(webHook.RequestParams.Headers),
                 RequestBody = webHook.RequestParams.Body,
                 ResponseHeaders = GetJsonString(response.ResponseParams?.Headers),
-                ResponseBody = Truncate(response.ResponseParams?.Body, ModuleConstants.MaxResponseContentLength),
+                ResponseBody = Truncate(response.ResponseParams?.Body, maxResponseContentLength),
             };
 
             return result;

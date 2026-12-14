@@ -70,12 +70,27 @@ namespace VirtoCommerce.WebhooksModule.Tests
             Assert.Equal(body, _loggedFeedEntry.ResponseBody);
         }
 
+        [Fact]
+        public async Task SendWebHookAsync_ResponseLimitSetting_ReadsAndStoresAtMostThatMuch()
+        {
+            const int limit = 1024;
+            var content = new CountingStream(HugeResponseLength);
+            using var sender = CreateSender(HttpStatusCode.OK, new StreamContent(content), limit);
+
+            var response = await sender.SendWebHookAsync(CreateWorkItem());
+
+            Assert.True(response.IsSuccessfull);
+            Assert.InRange(content.BytesRead, 1, limit);
+            Assert.InRange(response.ResponseParams.Body.Length, 1, limit);
+            Assert.InRange(_loggedFeedEntry.ResponseBody.Length, 1, limit);
+        }
+
         private RetriableWebHookSender CreateSender(HttpStatusCode statusCode, Stream content)
         {
             return CreateSender(statusCode, new StreamContent(content));
         }
 
-        private RetriableWebHookSender CreateSender(HttpStatusCode statusCode, HttpContent content)
+        private RetriableWebHookSender CreateSender(HttpStatusCode statusCode, HttpContent content, int responseLimit = 0)
         {
             var httpClientFactoryMock = new Mock<IHttpClientFactory>();
             httpClientFactoryMock
@@ -87,6 +102,10 @@ namespace VirtoCommerce.WebhooksModule.Tests
             settingsManagerMock
                 .Setup(x => x.GetObjectSettingAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
                 .ReturnsAsync(new ObjectSettingEntry { Value = 0 });
+            // The response limit: 0 or less falls back to the 64 KB default
+            settingsManagerMock
+                .Setup(x => x.GetObjectSettingAsync("Webhooks.General.MaxResponseContentLength", It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync(new ObjectSettingEntry { Value = responseLimit });
 
             return new RetriableWebHookSender(_webHookLoggerMock.Object, Mock.Of<IWebHookFeedService>(), settingsManagerMock.Object, httpClientFactoryMock.Object);
         }

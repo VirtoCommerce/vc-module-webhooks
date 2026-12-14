@@ -19,8 +19,10 @@ using VirtoCommerce.WebhooksModule.Data.Repositories;
 using VirtoCommerce.WebhooksModule.Data.Services;
 using VirtoCommerce.WebhooksModule.Data.SqlServer;
 using VirtoCommerce.WebHooksModule.Core;
+using VirtoCommerce.WebHooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core.Services;
 using VirtoCommerce.WebHooksModule.Data.BackgroundJobs;
+using VirtoCommerce.WebHooksModule.Data.Http;
 using VirtoCommerce.WebHooksModule.Data.Services;
 
 namespace VirtoCommerce.WebHooksModule.Web
@@ -71,7 +73,8 @@ namespace VirtoCommerce.WebHooksModule.Web
             serviceCollection.AddTransient<IWebHookSender, RetriableWebHookSender>();
             serviceCollection.AddTransient<IWebHookManager, WebHookManager>();
             serviceCollection.AddBackgroundJob<NotifyWebhookJob>();
-            serviceCollection.AddHttpClient("webhooks");
+            serviceCollection.Configure<WebHookDeliveryOptions>(Configuration.GetSection(WebHookDeliveryOptions.SectionName));
+            WebHookHttpClient.Register(serviceCollection);
         }
 
         public void PostInitialize(IApplicationBuilder appBuilder)
