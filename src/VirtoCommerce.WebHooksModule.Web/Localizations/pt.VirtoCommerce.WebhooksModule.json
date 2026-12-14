@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "Número de entradas recentes do log de erros retidas por webhook",
           "title": "Contagem dos últimos erros"
+        },
+        "MaxResponseContentLength": {
+          "description": "Número máximo de bytes da resposta de um destinatário que são lidos e mantidos no registro do webhook. O restante de uma resposta maior não é lido. 0 ou menos significa o valor padrão, 65536 (64 KB)",
+          "title": "Limite da resposta do destinatário, bytes"
         }
       }
     }

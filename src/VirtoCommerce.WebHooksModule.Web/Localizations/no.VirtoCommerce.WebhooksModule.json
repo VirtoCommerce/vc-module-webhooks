@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "Antall nylige feilloggoppføringer beholdt per webhook",
           "title": "Antall siste feil"
+        },
+        "MaxResponseContentLength": {
+          "description": "Største antall byte av en mottakers svar som leses og lagres i webhook-loggen. Resten av et større svar leses ikke. 0 eller mindre betyr standardverdien 65536 (64 kB)",
+          "title": "Grense for mottakerens svar, byte"
         }
       }
     }

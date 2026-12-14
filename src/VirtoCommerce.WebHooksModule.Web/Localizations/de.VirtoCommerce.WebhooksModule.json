@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "Anzahl der zuletzt gespeicherten Fehlerprotokolle pro Webhook",
           "title": "Anzahl der letzten Fehler"
+        },
+        "MaxResponseContentLength": {
+          "description": "Höchstzahl an Bytes der Antwort eines Empfängers, die gelesen und im Webhook-Feed gespeichert werden. Der Rest einer größeren Antwort wird nicht gelesen. 0 oder weniger bedeutet den Standardwert 65536 (64 KB)",
+          "title": "Grenze der Empfängerantwort, Bytes"
         }
       }
     }
