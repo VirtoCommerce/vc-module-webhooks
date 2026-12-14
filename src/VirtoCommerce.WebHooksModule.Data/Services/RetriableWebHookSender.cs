@@ -66,7 +66,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             {
                 if (_maxResponseContentLength == null)
                 {
-                    var value = _settingsManager.GetValue<int>(ModuleConstants.Settings.General.MaxResponseContentLength);
+                    var value = _settingsManager.GetValue<int>(ModuleConstants.Settings.General.ResponseContentLengthLimit);
                     _maxResponseContentLength = value > 0 ? value : ModuleConstants.MaxResponseContentLength;
                 }
 

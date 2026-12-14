@@ -8,7 +8,9 @@ The Webhooks module enables real-time event-driven notifications within the Virt
 
 * **Automatic event discovery** — resolves all `DomainEvent` types from the platform and installed modules at runtime
 * **Selective payload composition** — choose specific entity properties to include in the notification body, with access to previous values for change tracking
-* **Multiple authentication schemes** — None, HTTP Basic, Bearer Token, and Custom Header
+* **Multiple authentication schemes** — None, HTTP Basic, Bearer Token, and Custom Header; stored credentials are write-only in the API and the admin UI
+* **Controlled delivery targets** — webhooks are delivered to public hosts, and to internal hosts listed in the configuration
+* **Payload filtering** — user account credentials are never included; more properties and paths can be excluded through the configuration
 * **Resilient delivery** — configurable retry policy with exponential backoff powered by Polly (default: 3 retries at 1, 2, 4 minute intervals)
 * **Execution audit log (Feed)** — records request/response headers, body, HTTP status, error messages, and attempt counts for every webhook invocation
 * **Background processing** — notifications are dispatched asynchronously via Hangfire with a 5-second debounce delay and processed in batches of 20
@@ -23,6 +25,35 @@ The Webhooks module enables real-time event-driven notifications within the Virt
 |---------|------|---------|-------------|
 | `Webhooks.General.SendRetryCount` | Integer | `3` | Number of retry attempts for failed webhook deliveries |
 | `Webhooks.General.LatestErrorCount` | Integer | `5` | Number of recent error entries retained per webhook |
+| `Webhooks.General.MaxResponseContentLength` | Integer | `65536` | Most bytes of a receiver's response that are read and kept in the feed; 0 or less means the default |
+
+### Delivery and Payload Options
+
+Optional, in the `Webhooks` section of `appsettings.json`:
+
+```json
+"Webhooks": {
+  "AllowedInternalHosts": [ "erp.internal" ],
+  "ExcludedPayloadProperties": [ "TaxNumber" ],
+  "ExcludedPayloadPaths": {
+    "VirtoCommerce.CustomerModule.Core.Model.Contact": [ "$.Addresses[*].Phone" ]
+  }
+}
+```
+
+| Option | Description |
+|--------|-------------|
+| `AllowedInternalHosts` | Host names or IP addresses of internal receivers. Any other host must resolve to a public address; delivery does not go through a system proxy. |
+| `ExcludedPayloadProperties` | Property names that are never sent, at any depth. Added to the built-in list: `PasswordHash`, `SecurityStamp`, `ConcurrencyStamp`, `Password`. |
+| `ExcludedPayloadPaths` | JSON paths that are never sent, by the full name of the entity type (`*` for every type). Added to the built-in paths for users (external login keys) and server certificates. |
+
+Configured values extend the built-in lists; they cannot remove them. Excluded properties are not offered when a webhook is edited.
+
+### Webhook Rules
+
+* The URL must be an absolute `http` or `https` address.
+* Payload properties are property names or dotted paths, such as `Address.City`. Each is used once; `Id`, `ObjectType` and `__Previous` are added to every payload and cannot be selected.
+* The Basic password, Bearer token and custom header value are shown as `********`. Saving `********` back keeps the stored value; type a new value to replace it.
 
 ### Permissions
 

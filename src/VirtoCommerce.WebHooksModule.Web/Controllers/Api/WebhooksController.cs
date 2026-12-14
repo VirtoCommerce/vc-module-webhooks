@@ -165,9 +165,7 @@ namespace VirtoCommerce.WebHooksModule.Web.Controllers.Api
         /// </summary>
         protected virtual async Task KeepStoredSecretsAsync(IList<Webhook> webhooks)
         {
-            var maskedWebhooks = webhooks
-                .Where(x => x != null && (IsMasked(x.BasicPassword) || IsMasked(x.BearerToken) || IsMasked(x.CustomHttpHeaderValue)))
-                .ToList();
+            var maskedWebhooks = webhooks.Where(HasMaskedSecret).ToList();
             if (maskedWebhooks.Count == 0)
             {
                 return;
@@ -178,10 +176,7 @@ namespace VirtoCommerce.WebHooksModule.Web.Controllers.Api
 
             foreach (var webhook in maskedWebhooks)
             {
-                var storedWebhook = stored?.FirstOrDefault(x => x.Id.EqualsIgnoreCase(webhook.Id));
-                webhook.BasicPassword = Unmask(webhook.BasicPassword, storedWebhook?.BasicPassword);
-                webhook.BearerToken = Unmask(webhook.BearerToken, storedWebhook?.BearerToken);
-                webhook.CustomHttpHeaderValue = Unmask(webhook.CustomHttpHeaderValue, storedWebhook?.CustomHttpHeaderValue);
+                RestoreSecrets(webhook, stored?.FirstOrDefault(x => x.Id.EqualsIgnoreCase(webhook.Id)));
             }
         }
 
@@ -208,6 +203,18 @@ namespace VirtoCommerce.WebHooksModule.Web.Controllers.Api
                     return names.All(WebHookPayloadProperties.IsValidName)
                            && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == names.Count;
                 });
+        }
+
+        private static bool HasMaskedSecret(Webhook webhook)
+        {
+            return webhook != null && (IsMasked(webhook.BasicPassword) || IsMasked(webhook.BearerToken) || IsMasked(webhook.CustomHttpHeaderValue));
+        }
+
+        private static void RestoreSecrets(Webhook webhook, Webhook storedWebhook)
+        {
+            webhook.BasicPassword = Unmask(webhook.BasicPassword, storedWebhook?.BasicPassword);
+            webhook.BearerToken = Unmask(webhook.BearerToken, storedWebhook?.BearerToken);
+            webhook.CustomHttpHeaderValue = Unmask(webhook.CustomHttpHeaderValue, storedWebhook?.CustomHttpHeaderValue);
         }
 
         private static string Mask(string secret)

@@ -52,7 +52,7 @@ namespace VirtoCommerce.WebHooksModule.Core
                     DefaultValue = DefaultLatestErrorCount
                 };
 
-                public static SettingDescriptor MaxResponseContentLength { get; } = new SettingDescriptor
+                public static SettingDescriptor ResponseContentLengthLimit { get; } = new SettingDescriptor
                 {
                     Name = "Webhooks.General.MaxResponseContentLength",
                     ValueType = SettingValueType.Integer,
@@ -60,7 +60,7 @@ namespace VirtoCommerce.WebHooksModule.Core
                     DefaultValue = ModuleConstants.MaxResponseContentLength
                 };
 
-                public static IEnumerable<SettingDescriptor> AllSettings => new List<SettingDescriptor> { SendRetryCount, LatestErrorCount, MaxResponseContentLength };
+                public static IEnumerable<SettingDescriptor> AllSettings => new List<SettingDescriptor> { SendRetryCount, LatestErrorCount, ResponseContentLengthLimit };
             }
         }
     }
