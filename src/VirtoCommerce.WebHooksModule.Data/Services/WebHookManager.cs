@@ -117,8 +117,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             {
                 var webhooksPayload = new Dictionary<string, string>();
                 var webHooks = new List<Webhook>();
-                var entities = TryCreatePayloadEntities(eventId, domainEvent.GetEntityWithInterface<IEntity>());
-                if (entities == null)
+                if (!TryCreatePayloadEntities(eventId, domainEvent.GetEntityWithInterface<IEntity>(), out var entities))
                 {
                     return;
                 }
@@ -151,21 +150,24 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
 
         /// <summary>
         /// Serializes each entity of the event once, without the properties that are never sent, for all webhooks of the event.
-        /// Returns null, and logs a warning, when an entity cannot be serialized or a configured exclusion is not valid.
+        /// Returns false, and logs a warning, when an entity cannot be serialized or a configured exclusion is not valid.
         /// </summary>
-        private PayloadEntity[] TryCreatePayloadEntities(string eventId, DomainEventObject<IEntity>[] entities)
+        private bool TryCreatePayloadEntities(string eventId, DomainEventObject<IEntity>[] entities, out PayloadEntity[] payloadEntities)
         {
             try
             {
-                return entities
+                payloadEntities = entities
                     .Select(x => new PayloadEntity(x.NewEntry, ToPayloadObject(x.NewEntry), x.OldEntry != null ? ToPayloadObject(x.OldEntry) : null))
                     .ToArray();
+
+                return true;
             }
             catch (Exception ex) when (ex is JsonException or ArgumentException)
             {
                 _logger.LogWarning(ex, "Webhooks are not notified of event {EventId}: its entities cannot be prepared for a payload.", eventId);
+                payloadEntities = [];
 
-                return null;
+                return false;
             }
         }
 
