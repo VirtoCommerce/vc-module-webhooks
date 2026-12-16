@@ -57,11 +57,14 @@ Once you do so, you will be able to see your new webhook in the list:
 
 Alternatively, you can click the *Reset* button to reconfigure your webhook from scratch.
 
+Payload fields are entity property names or dotted paths, such as `Address.City`. User account credentials are never included in a payload. See the module README for the delivery and payload options.
+
 ## Auth Support: Basic & Bearer
  It allows to specify authentication credentials for webhooks using either Basic or Bearer Token authentication.
  The feature adds the necessary authentication headers to the webhook requests to authenticate the user and allow access to the webhook endpoint.
  This enhances the security and flexibility of the webhook integration by supporting multiple authentication mechanisms,
  which can be selected based on the specific requirements of the webhook endpoint.
+ Stored credentials are shown as `********`; keep the mask to keep the stored value, or type a new value to replace it.
 
 ## Warning Message
 If you use webhooks with multiple event subscriptions in the previous version, you might get the following warning message once you update the Virto platform:

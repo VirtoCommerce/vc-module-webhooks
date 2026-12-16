@@ -11,6 +11,7 @@
   <ItemGroup>
     
     <PackageReference Include="VirtoCommerce.Platform.Data" Version="3.1076.13" />
+    <PackageReference Include="VirtoCommerce.Platform.Security" Version="3.1076.13" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\VirtoCommerce.WebHooksModule.Core\VirtoCommerce.WebhooksModule.Core.csproj" />

@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "Antal senaste fellogposter som behålls per webhook",
           "title": "Antal senaste fel"
+        },
+        "MaxResponseContentLength": {
+          "description": "Största antal byte av en mottagares svar som läses och sparas i webhookloggen. Resten av ett större svar läses inte. 0 eller mindre betyder standardvärdet 65536 (64 kB)",
+          "title": "Gräns för mottagarens svar, byte"
         }
       }
     }

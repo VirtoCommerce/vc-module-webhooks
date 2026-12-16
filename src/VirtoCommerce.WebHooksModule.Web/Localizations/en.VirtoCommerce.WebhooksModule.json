@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "Number of recent error log entries retained per webhook",
           "title": "Latest error count"
+        },
+        "MaxResponseContentLength": {
+          "description": "The most bytes of a receiver's response that are read and kept in the webhook feed. The rest of a larger response is not read. 0 or less means the default, 65536 (64 KB)",
+          "title": "Receiver response limit, bytes"
         }
       }
     }

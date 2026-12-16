@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "Liczba ostatnich wpisów dziennika błędów przechowywanych na webhook",
           "title": "Liczba ostatnich błędów"
+        },
+        "MaxResponseContentLength": {
+          "description": "Maksymalna liczba bajtów odpowiedzi odbiorcy, które są odczytywane i zapisywane w dzienniku webhooka. Reszta większej odpowiedzi nie jest odczytywana. 0 lub mniej oznacza wartość domyślną 65536 (64 KB)",
+          "title": "Limit odpowiedzi odbiorcy, bajty"
         }
       }
     }

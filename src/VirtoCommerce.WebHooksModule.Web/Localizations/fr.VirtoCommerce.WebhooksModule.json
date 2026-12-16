@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "Nombre d'entrées récentes du journal des erreurs conservées par webhook",
           "title": "Nombre des dernières erreurs"
+        },
+        "MaxResponseContentLength": {
+          "description": "Nombre maximal d'octets de la réponse d'un destinataire lus et conservés dans le journal du webhook. Le reste d'une réponse plus volumineuse n'est pas lu. 0 ou moins signifie la valeur par défaut, 65536 (64 Ko)",
+          "title": "Limite de la réponse du destinataire, octets"
         }
       }
     }

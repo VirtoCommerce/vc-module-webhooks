@@ -1,6 +1,7 @@
 using System.Linq;
 using Newtonsoft.Json.Linq;
 using VirtoCommerce.WebhooksModule.Core.Models;
+using VirtoCommerce.WebHooksModule.Core;
 using VirtoCommerce.WebHooksModule.Core.Models;
 
 namespace VirtoCommerce.WebHooksModule.Data.Utils
@@ -9,15 +10,33 @@ namespace VirtoCommerce.WebHooksModule.Data.Utils
     {
         public static WebhookFeedEntry CreateErrorEntry(WebhookWorkItem webHookWorkItem, WebhookSendResponse response)
         {
-            return CreateFeedEntry(WebhookFeedEntryType.Error, webHookWorkItem.EventId, response, webHookWorkItem.WebHook);
+            return CreateErrorEntry(webHookWorkItem, response, ModuleConstants.MaxResponseContentLength);
+        }
+
+        public static WebhookFeedEntry CreateErrorEntry(WebhookWorkItem webHookWorkItem, WebhookSendResponse response, int maxResponseContentLength)
+        {
+            return CreateFeedEntry(WebhookFeedEntryType.Error, webHookWorkItem.EventId, response, webHookWorkItem.WebHook, maxResponseContentLength);
         }
 
         public static WebhookFeedEntry CreateSuccessEntry(WebhookWorkItem webHookWorkItem, WebhookSendResponse response)
         {
-            return CreateFeedEntry(WebhookFeedEntryType.Success, webHookWorkItem.EventId, response, webHookWorkItem.WebHook);
+            return CreateSuccessEntry(webHookWorkItem, response, ModuleConstants.MaxResponseContentLength);
+        }
+
+        public static WebhookFeedEntry CreateSuccessEntry(WebhookWorkItem webHookWorkItem, WebhookSendResponse response, int maxResponseContentLength)
+        {
+            return CreateFeedEntry(WebhookFeedEntryType.Success, webHookWorkItem.EventId, response, webHookWorkItem.WebHook, maxResponseContentLength);
         }
 
         public static WebhookFeedEntry CreateFeedEntry(WebhookFeedEntryType entryType, string eventId, WebhookSendResponse response, Webhook webHook)
+        {
+            return CreateFeedEntry(entryType, eventId, response, webHook, ModuleConstants.MaxResponseContentLength);
+        }
+
+        /// <summary>
+        /// Creates a feed entry that keeps at most <paramref name="maxResponseContentLength"/> characters of the response body.
+        /// </summary>
+        public static WebhookFeedEntry CreateFeedEntry(WebhookFeedEntryType entryType, string eventId, WebhookSendResponse response, Webhook webHook, int maxResponseContentLength)
         {
             var result = new WebhookFeedEntry()
             {
@@ -30,10 +49,15 @@ namespace VirtoCommerce.WebHooksModule.Data.Utils
                 RequestHeaders = GetJsonString(webHook.RequestParams.Headers),
                 RequestBody = webHook.RequestParams.Body,
                 ResponseHeaders = GetJsonString(response.ResponseParams?.Headers),
-                ResponseBody = response.ResponseParams?.Body,
+                ResponseBody = Truncate(response.ResponseParams?.Body, maxResponseContentLength),
             };
 
             return result;
+        }
+
+        private static string Truncate(string value, int maxLength)
+        {
+            return value?.Length > maxLength ? value[..maxLength] : value;
         }
 
         static string GetJsonString(object obj)

@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "Webhookia kohti säilytettävien viimeisimpien virhelokimerkintöjen määrä",
           "title": "Viimeisimpien virheiden määrä"
+        },
+        "MaxResponseContentLength": {
+          "description": "Vastaanottajan vastauksesta luettavien ja webhook-lokiin tallennettavien tavujen enimmäismäärä. Suuremman vastauksen loppua ei lueta. 0 tai pienempi tarkoittaa oletusarvoa 65536 (64 kt)",
+          "title": "Vastaanottajan vastauksen raja, tavua"
         }
       }
     }
