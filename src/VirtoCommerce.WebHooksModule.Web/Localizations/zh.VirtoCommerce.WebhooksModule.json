@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "每个Webhook保留的最近错误日志条目数",
           "title": "最新错误计数"
+        },
+        "MaxResponseContentLength": {
+          "description": "读取并保存在 Webhook 日志中的接收方响应的最大字节数。更大响应的其余部分不会被读取。0 或更小表示默认值 65536 (64 KB)",
+          "title": "接收方响应上限（字节）"
         }
       }
     }

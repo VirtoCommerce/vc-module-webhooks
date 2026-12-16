@@ -161,6 +161,10 @@
         "LatestErrorCount": {
           "description": "Webhookごとに保持する最近のエラーログエントリの数",
           "title": "最新エラー数"
+        },
+        "MaxResponseContentLength": {
+          "description": "受信者の応答のうち、読み取って Webhook のフィードに保存する最大バイト数。それより大きい応答の残りは読み取られません。0 以下は既定値の 65536 (64 KB) を意味します",
+          "title": "受信者の応答の上限 (バイト)"
         }
       }
     }

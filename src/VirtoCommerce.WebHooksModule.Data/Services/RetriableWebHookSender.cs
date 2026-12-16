@@ -1,6 +1,8 @@
 using System;
+using System.Buffers;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading.Tasks;
 using Polly;
 using VirtoCommerce.Platform.Core.Settings;
@@ -8,6 +10,7 @@ using VirtoCommerce.WebhooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core;
 using VirtoCommerce.WebHooksModule.Core.Models;
 using VirtoCommerce.WebHooksModule.Core.Services;
+using VirtoCommerce.WebHooksModule.Data.Http;
 using VirtoCommerce.WebHooksModule.Data.Utils;
 
 namespace VirtoCommerce.WebHooksModule.Data.Services
@@ -26,6 +29,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
         private readonly ISettingsManager _settingsManager;
         private int? _retryCount;
         private int? _latestErrorCount;
+        private int? _maxResponseContentLength;
 
         private bool _disposed;
 
@@ -52,6 +56,24 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
                 }
 
                 return (int)_latestErrorCount;
+            }
+        }
+
+        /// <summary>
+        /// The most bytes of a receiver's response that are read and kept, from the setting: 0 or less means the default,
+        /// and a value above <see cref="ModuleConstants.MaxAllowedResponseContentLength"/> is lowered to it.
+        /// </summary>
+        protected int MaxResponseContentLength
+        {
+            get
+            {
+                if (_maxResponseContentLength == null)
+                {
+                    var value = _settingsManager.GetValue<int>(ModuleConstants.Settings.General.ResponseContentLengthLimit);
+                    _maxResponseContentLength = value > 0 ? Math.Min(value, ModuleConstants.MaxAllowedResponseContentLength) : ModuleConstants.MaxResponseContentLength;
+                }
+
+                return (int)_maxResponseContentLength;
             }
         }
 
@@ -90,11 +112,12 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
 
             try
             {
-                var request = CreateWebHookRequest(webHookWorkItem);
-                var httpClient = _httpClientFactory.CreateClient("webhooks");
+                using var request = CreateWebHookRequest(webHookWorkItem);
+                var httpClient = _httpClientFactory.CreateClient(WebHookHttpClient.Name);
 
-                var response = await httpClient.SendAsync(request);
-                var responseContent = await response.Content.ReadAsStringAsync();
+                // Headers only: the body is read by ReadResponseContentAsync, which bounds it
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+                var responseContent = await ReadResponseContentAsync(response);
 
                 result = CreateSendResponse(response, responseContent);
 
@@ -119,6 +142,52 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             {
                 await HandleResponseAsync(webHookWorkItem, result);
             }
+        }
+
+        /// <summary>
+        /// Reads at most <see cref="MaxResponseContentLength"/> bytes of the receiver's response body.
+        /// The rest is not read, so a receiver cannot make the platform buffer or store a response of any size.
+        /// </summary>
+        protected virtual async Task<string> ReadResponseContentAsync(HttpResponseMessage response)
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync();
+
+            var limit = MaxResponseContentLength;
+            var buffer = ArrayPool<byte>.Shared.Rent(limit);
+            try
+            {
+                var length = 0;
+                int bytesRead;
+                while (length < limit && (bytesRead = await stream.ReadAsync(buffer.AsMemory(length, limit - length))) > 0)
+                {
+                    length += bytesRead;
+                }
+
+                return GetEncoding(response.Content).GetString(buffer, 0, length);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        private static Encoding GetEncoding(HttpContent content)
+        {
+            var charSet = content.Headers.ContentType?.CharSet?.Trim('"');
+
+            if (!string.IsNullOrEmpty(charSet))
+            {
+                try
+                {
+                    return Encoding.GetEncoding(charSet);
+                }
+                catch (ArgumentException)
+                {
+                    // Unknown charset: fall back to UTF-8, as HttpContent.ReadAsStringAsync does for a missing one
+                }
+            }
+
+            return Encoding.UTF8;
         }
 
         private WebhookSendResponse CreateSendResponse(HttpResponseMessage response, string responseString)
@@ -157,7 +226,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
             }
 
             // Create new record (not using and updating existing one!) for proper logging, as all Success entries are accumulated in one record in our current logging policy.
-            var feedEntry = WebHookFeedUtils.CreateSuccessEntry(webHookWorkItem, webHookSendResponse);
+            var feedEntry = WebHookFeedUtils.CreateSuccessEntry(webHookWorkItem, webHookSendResponse, MaxResponseContentLength);
 
             await _logger.LogAsync(feedEntry);
             webHookWorkItem.FeedEntry = feedEntry;
@@ -190,7 +259,7 @@ namespace VirtoCommerce.WebHooksModule.Data.Services
 
             if (feedEntry == null)
             {
-                feedEntry = WebHookFeedUtils.CreateErrorEntry(webHookWorkItem, webHookSendResponse);
+                feedEntry = WebHookFeedUtils.CreateErrorEntry(webHookWorkItem, webHookSendResponse, MaxResponseContentLength);
             }
             else
             {

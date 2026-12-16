@@ -1,3 +1,4 @@
+using System;
 using VirtoCommerce.Platform.Core.Common;
 
 namespace VirtoCommerce.WebhooksModule.Core.Models
@@ -10,7 +11,7 @@ namespace VirtoCommerce.WebhooksModule.Core.Models
         CustomHeader
     }
 
-    public class Webhook : AuditableEntity
+    public class Webhook : AuditableEntity, ICloneable
     {
         public string Name { get; set; }
         public string Url { get; set; }
@@ -54,5 +55,13 @@ namespace VirtoCommerce.WebhooksModule.Core.Models
         public WebhookEvent[] Events { get; set; }
         public WebhookHttpParams RequestParams { get; set; }
         public WebHookPayload[] Payloads { get; set; }
+
+        /// <summary>
+        /// A shallow copy: events, request parameters and payloads are shared with the original.
+        /// </summary>
+        public virtual object Clone()
+        {
+            return MemberwiseClone();
+        }
     }
 }
